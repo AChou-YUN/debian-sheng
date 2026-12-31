@@ -354,16 +354,34 @@ jobs:
           pip3 install --upgrade meson
           echo "✓ Build tools installed"
 
-      - name: "Clone Source"
+      - name: "Download libssc source"
         run: |
-          git clone https://codeberg.org/DylanVanAssche/libssc.git source
-          echo "✓ Source cloned"
+          rev=cbc717593c6f7b8c3c1c8cf7530803e750ed3e65
+          wget --timeout=45 --tries=3 --retry-on-http-error=429,500,502,503,504 \
+            "https://codeberg.org/DylanVanAssche/libssc/archive/$rev.tar.gz" -O lib.tar.gz
+          echo "a10fef7957f5cbfcd87dd416efd46386f429c21d5222759c84fc47bc9492974a  lib.tar.gz" | sha256sum -c -
+          python3 - <<'PYARCHIVE'
+          import pathlib
+          import tarfile
+
+          with tarfile.open("lib.tar.gz", "r:*") as archive:
+              for entry in archive.getmembers():
+                  path = pathlib.PurePosixPath(entry.name)
+                  if path.is_absolute() or path.parts[:1] != ("libssc",) or ".." in path.parts:
+                      raise ValueError(entry.name)
+                  if not (entry.isdir() or entry.isreg()):
+                      raise ValueError(entry.name)
+              if not archive.getmember("libssc/meson.build").isreg():
+                  raise ValueError("Missing meson.build")
+              archive.extractall("unpacked", filter="data")
+          PYARCHIVE
+          mv unpacked/libssc source
 
       - name: "Apply Patch"
         run: |
           cd source
           cp "${{ github.workspace }}/patches/wait_for_qmi_service.patch" .
-          patch -Np1 < wait_for_qmi_service.patch || true
+          patch -Np1 < wait_for_qmi_service.patch
           echo "✓ Patch applied"
 
       - name: "Build libssc"
@@ -441,7 +459,22 @@ jobs:
       - name: "Download Source"
         run: |
           wget -q https://gitlab.freedesktop.org/hadess/iio-sensor-proxy/-/archive/3.9/iio-sensor-proxy-3.9.tar.gz
-          tar -xf iio-sensor-proxy-3.9.tar.gz
+          python3 - <<'PYARCHIVE'
+          import pathlib
+          import tarfile
+
+          with tarfile.open("iio-sensor-proxy-3.9.tar.gz", "r:*") as archive:
+              for entry in archive.getmembers():
+                  path = pathlib.PurePosixPath(entry.name)
+                  if path.is_absolute() or path.parts[:1] != ("iio-sensor-proxy-3.9",) or ".." in path.parts:
+                      raise ValueError(entry.name)
+                  if not (entry.isdir() or entry.isreg()):
+                      raise ValueError(entry.name)
+              if not archive.getmember("iio-sensor-proxy-3.9/meson.build").isreg():
+                  raise ValueError("Missing meson.build")
+              archive.extractall("unpacked", filter="data")
+          PYARCHIVE
+          mv unpacked/iio-sensor-proxy-3.9 iio-sensor-proxy-3.9
           echo "✓ Source downloaded"
 
       - name: "Build iio-sensor-proxy"
